@@ -21,6 +21,7 @@ Open http://127.0.0.1:8000/docs for the interactive API page.
 - `POST /simulate?kind=latency_spike` (or `error_burst`, `cpu_saturation`) injects a fake anomaly
 - `POST /ingest` sends your own metric sample
 - `GET /incidents` and `GET /incidents/{id}` show what was stored
+- `POST /incidents/{id}/explain` writes a plain-English explanation onto the incident
 
 ## Tests
 
@@ -33,6 +34,7 @@ pytest -q
 - `app/simulator.py` fake metrics, normal and anomalous
 - `app/detector.py` IsolationForest baseline
 - `app/storage.py` SQLite incident store
+- `app/explainer.py` rule-based explanations behind a swappable interface (an LLM version can plug in later)
 - `app/main.py` API endpoints
 - `tests/` API tests
 

@@ -57,6 +57,12 @@ class IncidentStore:
             ).fetchone()
         return self._row(row) if row else None
 
+    def set_explanation(self, incident_id: int, text: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE incidents SET explanation = ? WHERE id = ?", (text, incident_id)
+            )
+
     @staticmethod
     def _row(row: sqlite3.Row) -> dict:
         d = dict(row)

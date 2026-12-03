@@ -7,6 +7,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from .detector import AnomalyDetector
+from .explainer import get_explainer
 from .simulator import generate_normal, make_anomaly
 from .storage import IncidentStore
 
@@ -17,6 +18,7 @@ app = FastAPI(title="SentinelAI", version="0.1.0")
 store = IncidentStore(os.getenv("SENTINEL_DB", "sentinelai.db"))
 detector = AnomalyDetector()
 detector.fit(generate_normal(1000, seed=1))  # train a baseline on startup
+explainer = get_explainer()  # rule-based by default; see SENTINEL_EXPLAINER
 
 
 class Metric(BaseModel):
@@ -64,3 +66,13 @@ def get_incident(incident_id: int):
     if incident is None:
         raise HTTPException(status_code=404, detail="Incident not found")
     return incident
+
+
+@app.post("/incidents/{incident_id}/explain")
+def explain_incident(incident_id: int):
+    """Generate (or regenerate) a plain-English explanation and save it."""
+    incident = store.get(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    store.set_explanation(incident_id, explainer.explain(incident))
+    return store.get(incident_id)

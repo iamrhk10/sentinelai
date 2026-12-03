@@ -13,6 +13,15 @@ import numpy as np
 
 FEATURES = ["latency_ms", "error_rate", "cpu_percent", "requests_per_sec"]
 
+# What "normal" looks like: (typical value, typical wobble). The explainer uses
+# these to say how far a reading is from normal.
+BASELINE = {
+    "latency_ms": (120.0, 15.0),
+    "error_rate": (0.01, 0.005),
+    "cpu_percent": (45.0, 6.0),
+    "requests_per_sec": (200.0, 20.0),
+}
+
 
 def generate_normal(n: int, seed: int | None = None) -> list[dict]:
     rng = np.random.default_rng(seed)
