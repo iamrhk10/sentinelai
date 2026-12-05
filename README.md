@@ -1,5 +1,7 @@
 # SentinelAI
 
+![CI](https://github.com/iamrhk10/sentinelai/actions/workflows/ci.yml/badge.svg)
+
 A small FastAPI service that ingests application metrics, flags anomalies with a
 scikit-learn IsolationForest baseline, and stores them as incidents in SQLite.
 AI-assisted root-cause explanations are the planned next step.
