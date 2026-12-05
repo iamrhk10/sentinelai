@@ -211,7 +211,8 @@ function parseExplanation(text) {
   const block = (text.match(/Suggested checks:\n([\s\S]*?)(\n\s*\n|$)/) || [])[1];
   if (!cause || !block) return null;
   const checks = block.split("\n").map((l) => l.replace(/^-\s*/, "").trim()).filter(Boolean);
-  const note = (text.match(/Note:\s*(.*)$/m) || [])[1] || "";
+  const rawNote = (text.match(/Note:\s*(.*)$/m) || [])[1] || "";
+  const note = rawNote.charAt(0).toUpperCase() + rawNote.slice(1);
   return { cause: cause.trim(), checks, note };
 }
 
