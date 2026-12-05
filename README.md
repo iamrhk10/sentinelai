@@ -85,7 +85,8 @@ image and checks that the running container answers.
 ```
 app/
   main.py          API endpoints
-  detector.py      IsolationForest wrapper
+  detector.py      IsolationForest wrappers: single-sample and windowed
+  evaluation.py    labelled test series and a precision/recall report
   simulator.py     fake metrics, normal and anomalous
   storage.py       SQLite incident store
   explainer.py     rule-based explanations behind a swappable interface
@@ -95,6 +96,60 @@ tests/             API, explainer and dashboard tests
 Dockerfile         non-root image with a healthcheck
 .github/workflows/ CI: tests, then Docker build and smoke test
 ```
+
+## Evaluation
+
+A detector you have not measured is a guess, so `app/evaluation.py` hides
+labelled problems inside simulated traffic and scores two detectors against
+the known truth:
+
+```bash
+python -m app.evaluation
+```
+
+- **single sample**: what the live API uses today. Each reading is judged alone.
+- **windowed (10)**: each reading is judged together with the average and spread
+  of the last 10. It needs a time-ordered series, so it is not wired into the
+  live API yet.
+
+Results over 5 random series of 2,400 samples (15 incidents of each type):
+
+| Detector | Precision | Recall | False alarm rate | False alarm rate, calm periods only |
+|---|---|---|---|---|
+| single sample | 0.76 | 0.35 | 0.011 | 0.011 |
+| windowed (10) | 0.46 | 0.61 | 0.074 | 0.020 |
+
+| Incident type | Length | Caught (single) | Caught (windowed) | Median delay (single) | Median delay (windowed) |
+|---|---|---|---|---|---|
+| latency_spike | 3 | 15/15 | 15/15 | 0 | 0 |
+| error_burst | 3 | 15/15 | 15/15 | 0 | 0 |
+| cpu_saturation | 3 | 15/15 | 15/15 | 0 | 0 |
+| sustained_shift | 15 | 15/15 | 15/15 | 1 | 1 |
+| drift | 30 | 15/15 | 15/15 | 13 | 8 |
+| slow_burn | 20 | 14/15 | 15/15 | 9 | 5 |
+
+What this says, and what it does not:
+
+- Loud incidents are caught instantly by both. Windowing adds nothing there.
+- Windowing flags slow problems sooner (a drift after 8 samples instead of 13,
+  a slow burn after 5 instead of 9), and recall is higher.
+- The price is noise. In calm periods it raises about twice as many false
+  alarms, and it keeps alerting for several samples after an incident ends,
+  because the rolling window still contains the bad readings. Most of its
+  headline false alarm rate is that echo.
+- I expected the sustained shift to separate the two detectors and it did not:
+  three metrics moved together, which was unusual enough on its own. The
+  `slow_burn` scenario (one metric, under 2 standard deviations) was added
+  after seeing that, so treat it as a case chosen to show where windowing
+  helps, not as a neutral benchmark.
+- Differences like 14/15 against 15/15 are within noise at this sample size.
+  The delay differences are more convincing but still come from simulated data
+  with 15 incidents per type, so none of this proves anything about real
+  traffic.
+
+The natural fix for the echo is to merge consecutive flags into one incident
+before alerting, which is the next thing to build before putting the windowed
+detector in the live path.
 
 ## Design decisions
 
@@ -122,11 +177,15 @@ Dockerfile         non-root image with a healthcheck
   model would plug in later.
 - CI paid for itself immediately: a broken Dockerfile now fails on GitHub
   before anyone else runs it.
+- I assumed windowing would clearly beat the single-sample detector. Measuring
+  it showed a trade-off instead: earlier detection of slow problems, paid for
+  with more false alarms and an echo after each incident.
 
 ## Limits
 
-- The model is trained once at startup on simulated data, and it judges one
-  sample at a time, so it cannot see trends.
+- The live API trains once at startup on simulated data and judges one sample
+  at a time, so it cannot see trends. The windowed detector can, but it is
+  only used in the evaluation for now.
 - It flags roughly 1% of normal samples by design (the `contamination`
   setting), which would mean noisy alerts on real traffic.
 - The explanation rules were written to fit the three simulated scenarios.
@@ -136,5 +195,6 @@ Dockerfile         non-root image with a healthcheck
 
 ## Next
 
-- Rolling-window features and a proper evaluation with precision and recall.
+- Merge consecutive flags into one incident, then use the windowed detector in
+  the live API with a per-service history buffer.
 - A language-model explainer, with the rule-based one as a fallback.
