@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from .detector import AnomalyDetector
 from .explainer import get_explainer
-from .simulator import generate_normal, make_anomaly
+from .simulator import BASELINE, generate_normal, make_anomaly
 from .storage import IncidentStore
 
 app = FastAPI(title="SentinelAI", version="0.1.0")
@@ -30,9 +32,30 @@ class Metric(BaseModel):
     requests_per_sec: float = Field(ge=0)
 
 
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return RedirectResponse("/dashboard")
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard():
+    """Serve the single-file dashboard page."""
+    return FileResponse(STATIC_DIR / "dashboard.html")
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "detector_ready": detector.is_fitted}
+
+
+@app.get("/baseline")
+def baseline():
+    """What 'normal' looks like, so the dashboard can show distance from normal
+    without hard-coding the numbers a second time."""
+    return {f: {"mean": mean, "std": std} for f, (mean, std) in BASELINE.items()}
 
 
 @app.post("/ingest")

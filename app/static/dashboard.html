@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SentinelAI</title>
+<style>
+  :root {
+    --bg: #F5F7FA;
+    --surface: #FFFFFF;
+    --border: #DFE4EA;
+    --text: #141A22;
+    --muted: #586271;
+    --accent: #0B7A66;
+    --accent-soft: #E4F4F0;
+    --warn: #B45309;
+    --warn-bar: #E39A1B;
+    --track: #E8ECF1;
+    --danger: #B42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 28px 32px 56px; display: flex; flex-direction: column; gap: 24px; }
+  h1, h2, h3 { margin: 0; }
+  button { font: inherit; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+  .pill { font-size: 13px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 4px 12px; }
+  .status { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+  .dot.off { background: var(--danger); }
+  .sim { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .sim span { font-size: 13px; color: var(--muted); }
+  .btn { min-height: 44px; padding: 0 16px; background: var(--surface); color: var(--text); border: 1px solid #C9D0D9; border-radius: 10px; font-size: 13px; font-weight: 500; cursor: pointer; }
+  .btn:hover:not(:disabled) { background: #EEF2F6; }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 14px; font-weight: 600; padding: 0 20px; }
+  .btn.primary:hover:not(:disabled) { background: #096655; }
+
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px; }
+  .tile .label { font-size: 13px; color: var(--muted); }
+  .tile .value { font-size: 32px; font-weight: 600; margin-top: 4px; }
+  .tile .value small { font-size: 18px; color: var(--muted); font-weight: 500; }
+  .tile .sub { font-size: 13px; color: var(--muted); }
+
+  #banner { padding: 12px 16px; border-radius: 10px; font-size: 13px; border: 1px solid var(--border); background: var(--surface); }
+  #banner.error { border-color: #F1B8B2; background: #FDF1EF; color: var(--danger); }
+  #banner.info { border-color: #BFE3DA; background: var(--accent-soft); color: #0A5C4D; }
+
+  .main { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .list { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  .list h2 { font-size: 16px; font-weight: 600; }
+  .row { width: 100%; text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+  .row:hover { border-color: #B8C1CC; }
+  .row[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .row .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .row .title { font-weight: 600; }
+  .row .id { color: var(--muted); margin-right: 8px; }
+  .row .time { font-size: 12px; color: var(--muted); }
+  .row .bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .row .score { font-size: 13px; width: 48px; }
+  .bar { flex: 1 1 100px; min-width: 0; height: 6px; background: var(--track); border-radius: 3px; position: relative; display: block; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--warn-bar); border-radius: 3px; display: block; }
+  .row .tag { font-size: 12px; color: var(--muted); }
+  .empty { background: var(--surface); border: 1px dashed #C9D0D9; border-radius: 12px; padding: 22px; color: var(--muted); }
+
+  .detail { flex: 1.6 1 520px; min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 24px 26px; display: flex; flex-direction: column; gap: 22px; }
+  .detail .head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .detail h2 { font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+  .detail .meta { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .detail h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+  .metric { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding: 14px 0; border-top: 1px solid var(--border); }
+  .metric .name { flex: 1 1 140px; min-width: 0; }
+  .metric .name small { display: block; font-size: 13px; color: var(--muted); }
+  .metric .name b { font-size: 20px; font-weight: 500; }
+  .metric .normal { flex: 1 1 110px; min-width: 0; font-size: 13px; color: var(--muted); }
+  .metric .dist { flex: 2 1 220px; min-width: 0; }
+  .metric .dist .labels { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 7px; color: var(--muted); }
+  .metric .dist .labels .z.off { color: var(--warn); font-weight: 600; }
+  .track { position: relative; height: 8px; background: var(--track); border-radius: 4px; }
+  .track > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--accent); }
+  .track > i.off { background: var(--warn-bar); }
+  .track > u { position: absolute; left: 25%; top: -3px; bottom: -3px; width: 2px; background: #7A8696; }
+  .legend { font-size: 12px; color: var(--muted); border-top: 1px solid var(--border); padding-top: 10px; }
+  .explain { background: #F8FAFC; border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .explain .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
+  .explain p { margin: 0; max-width: 70ch; }
+  .explain ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+  .explain .note { font-size: 12px; color: var(--muted); }
+  .explain pre { margin: 0; white-space: pre-wrap; font: inherit; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8" fill="#fff" stroke="#0B7A66" stroke-width="1.5"/><polyline points="5,16 10,16 13,8 17,22 20,16 25,16" fill="none" stroke="#0B7A66" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>SentinelAI</span>
+      </div>
+      <span class="pill mono">checkout-api</span>
+      <span class="status"><span class="dot" id="statusDot"></span><span id="statusText">Connecting</span></span>
+    </div>
+    <div class="sim" role="group" aria-label="Simulate an incident">
+      <span>Simulate</span>
+      <button class="btn" type="button" data-kind="latency_spike">Latency spike</button>
+      <button class="btn" type="button" data-kind="error_burst">Error burst</button>
+      <button class="btn" type="button" data-kind="cpu_saturation">CPU saturation</button>
+    </div>
+  </header>
+
+  <section class="tiles" aria-label="Summary">
+    <div class="tile"><div class="label">Open incidents</div><div class="value mono" id="tOpen">0</div></div>
+    <div class="tile"><div class="label">Latest anomaly score</div><div class="value mono" id="tScore">-</div></div>
+    <div class="tile"><div class="label">Explained</div><div class="value mono" id="tExplained">0</div></div>
+    <div class="tile"><div class="label">Baseline model</div><div class="value" style="font-size:18px; margin-top:8px">Isolation Forest</div><div class="sub">Trained on simulated normal traffic</div></div>
+  </section>
+
+  <div id="banner" role="status" aria-live="polite" hidden></div>
+
+  <div class="main">
+    <section class="list" aria-label="Incidents">
+      <h2>Incidents</h2>
+      <div id="list" style="display:flex; flex-direction:column; gap:12px"></div>
+    </section>
+    <section class="detail" id="detail" aria-label="Incident detail"></section>
+  </div>
+</div>
+
+<script>
+// Everything below builds the page with textContent and createElement, never
+// by pasting HTML strings. Incident data can contain text sent by outside
+// systems (a service name, say), so treating it as plain text keeps a
+// malicious value from running as script on this page.
+
+const FEATURES = [
+  ["latency_ms", "Latency"],
+  ["error_rate", "Error rate"],
+  ["cpu_percent", "CPU"],
+  ["requests_per_sec", "Throughput"],
+];
+const POLL_MS = 15000;
+
+const state = { incidents: [], baseline: null, health: null, selected: null, busy: false, banner: null };
+let lastSig = "";
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error(r.status + " " + r.statusText);
+  return r.json();
+}
+
+function el(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2).toLowerCase(), v);
+    else n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null) continue;
+    n.append(kid);
+  }
+  return n;
+}
+
+function fmt(key, v) {
+  if (key === "latency_ms") return Math.round(v) + " ms";
+  if (key === "error_rate") return v.toFixed(3);
+  if (key === "cpu_percent") return v.toFixed(1) + " %";
+  return Math.round(v) + " req/s";
+}
+
+function zscore(key, v) {
+  const b = state.baseline[key];
+  return (v - b.mean) / b.std;
+}
+
+// A short title for an incident: the metric that is furthest from normal.
+function headline(incident) {
+  let best = null;
+  for (const [key, label] of FEATURES) {
+    const z = zscore(key, incident.metrics[key]);
+    if (!best || Math.abs(z) > Math.abs(best.z)) best = { label, z };
+  }
+  return best.label + (best.z >= 0 ? " high" : " low");
+}
+
+function when(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+// The explainer returns plain text. Pull out the parts we show nicely, and
+// fall back to showing the text as-is if the shape ever changes.
+function parseExplanation(text) {
+  const cause = (text.match(/Likely cause:\s*([\s\S]*?)\n\s*\n/) || [])[1];
+  const block = (text.match(/Suggested checks:\n([\s\S]*?)(\n\s*\n|$)/) || [])[1];
+  if (!cause || !block) return null;
+  const checks = block.split("\n").map((l) => l.replace(/^-\s*/, "").trim()).filter(Boolean);
+  const note = (text.match(/Note:\s*(.*)$/m) || [])[1] || "";
+  return { cause: cause.trim(), checks, note };
+}
+
+function showBanner(message, kind) { state.banner = message ? { message, kind } : null; }
+
+async function load() {
+  try {
+    if (!state.baseline) state.baseline = await api("/baseline");
+    const [health, incidents] = await Promise.all([api("/health"), api("/incidents?limit=50")]);
+    state.health = health;
+    state.incidents = incidents;
+    if (!incidents.some((i) => i.id === state.selected)) {
+      state.selected = incidents.length ? incidents[0].id : null;
+    }
+    if (state.banner && state.banner.kind === "error") showBanner(null);
+  } catch (e) {
+    state.health = null;
+    showBanner("Cannot reach the API (" + e.message + "). Is the server running?", "error");
+  }
+  render();
+}
+
+async function simulate(kind) {
+  if (state.busy) return;
+  state.busy = true;
+  render();
+  try {
+    const res = await api("/simulate?kind=" + encodeURIComponent(kind), { method: "POST" });
+    if (res.incident_id) state.selected = res.incident_id;
+    await load();
+    if (!res.incident_id) showBanner("That sample was not flagged as an anomaly, so no incident was created.", "info");
+  } catch (e) {
+    showBanner("Simulation failed: " + e.message, "error");
+  }
+  state.busy = false;
+  render();
+}
+
+async function explain(id) {
+  if (state.busy) return;
+  state.busy = true;
+  render();
+  try {
+    const updated = await api("/incidents/" + id + "/explain", { method: "POST" });
+    state.incidents = state.incidents.map((i) => (i.id === id ? updated : i));
+    showBanner(null);
+  } catch (e) {
+    showBanner("Could not generate the explanation: " + e.message, "error");
+  }
+  state.busy = false;
+  render();
+}
+
+function select(id) {
+  state.selected = id;
+  render();
+  const row = document.querySelector('[data-id="' + id + '"]');
+  if (row) row.focus();
+}
+
+function renderTiles() {
+  const list = state.incidents;
+  document.getElementById("tOpen").textContent = String(list.length);
+  document.getElementById("tScore").textContent = list.length ? list[0].score.toFixed(3) : "-";
+  const n = list.filter((i) => i.explanation).length;
+  const t = document.getElementById("tExplained");
+  t.replaceChildren(String(n), el("small", { text: " / " + list.length }));
+  const ready = state.health && state.health.detector_ready;
+  document.getElementById("statusDot").className = "dot" + (state.health ? "" : " off");
+  document.getElementById("statusText").textContent = !state.health ? "API unreachable" : ready ? "Detector ready" : "Detector not trained";
+}
+
+function renderBanner() {
+  const b = document.getElementById("banner");
+  if (!state.banner) { b.hidden = true; b.textContent = ""; b.className = ""; return; }
+  b.hidden = false;
+  b.className = state.banner.kind;
+  b.textContent = state.banner.message;
+}
+
+function renderList() {
+  const box = document.getElementById("list");
+  if (!state.incidents.length) {
+    box.replaceChildren(el("div", { class: "empty", text: "No incidents yet. Use Simulate above to generate one." }));
+    return;
+  }
+  box.replaceChildren(...state.incidents.map((i) => {
+    const frac = Math.min(Math.max((i.score - 0.5) / 0.25, 0.05), 1);
+    return el("button", { class: "row", type: "button", "data-id": String(i.id), "aria-pressed": String(i.id === state.selected), onClick: () => select(i.id) },
+      el("span", { class: "top" },
+        el("span", { class: "title" }, el("span", { class: "id mono", text: "#" + i.id }), headline(i)),
+        el("span", { class: "time", text: when(i.created_at) })),
+      el("span", { class: "bottom" },
+        el("span", { class: "score mono", text: i.score.toFixed(3) }),
+        el("span", { class: "bar" }, el("i", { style: "width:" + Math.round(frac * 100) + "%" })),
+        el("span", { class: "tag", text: i.explanation ? "Explained" : "Not explained" })));
+  }));
+}
+
+function renderDetail() {
+  const box = document.getElementById("detail");
+  const inc = state.incidents.find((i) => i.id === state.selected);
+  if (!inc) {
+    box.replaceChildren(el("div", { class: "muted", text: "Select an incident to see its metrics and explanation." }));
+    return;
+  }
+
+  const metrics = FEATURES.map(([key, label]) => {
+    const z = zscore(key, inc.metrics[key]);
+    const off = Math.abs(z) >= 3;
+    const width = Math.max(Math.round((Math.min(Math.abs(z), 12) / 12) * 100), 2);
+    return el("div", { class: "metric" },
+      el("div", { class: "name" }, el("small", { text: label }), el("b", { class: "mono", text: fmt(key, inc.metrics[key]) })),
+      el("div", { class: "normal", text: "Normal " + fmt(key, state.baseline[key].mean) }),
+      el("div", { class: "dist" },
+        el("div", { class: "labels" },
+          el("span", { text: "Distance from normal" }),
+          el("span", { class: "z mono" + (off ? " off" : ""), text: (z >= 0 ? "+" : "-") + Math.abs(z).toFixed(1) + " σ " + (off ? "(unusual)" : "(normal)") })),
+        el("div", { class: "track" }, el("i", { class: off ? "off" : "", style: "width:" + width + "%" }), el("u"))));
+  });
+
+  let explainBody;
+  if (inc.explanation) {
+    const p = parseExplanation(inc.explanation);
+    explainBody = p
+      ? [
+          el("div", {}, el("div", { class: "k", text: "Likely cause" }), el("p", { text: p.cause })),
+          el("div", {}, el("div", { class: "k", text: "Suggested checks" }), el("ul", {}, p.checks.map((c) => el("li", { text: c })))),
+          p.note ? el("div", { class: "note", text: p.note }) : null,
+        ]
+      : [el("pre", { text: inc.explanation })];
+  } else {
+    explainBody = [el("p", { class: "muted", text: "No explanation saved for this incident yet. Choose Explain incident to generate one and store it with the incident." })];
+  }
+
+  box.replaceChildren(
+    el("div", { class: "head" },
+      el("div", {},
+        el("h2", { text: "Incident #" + inc.id + ": " + headline(inc) }),
+        el("div", { class: "meta" }, inc.service + " · detected " + when(inc.created_at) + " · anomaly score ", el("span", { class: "mono", text: inc.score.toFixed(3) }))),
+      el("button", { class: "btn primary", type: "button", onClick: () => explain(inc.id) }, inc.explanation ? "Regenerate explanation" : "Explain incident")),
+    el("div", {}, el("h3", { text: "Metrics at detection" }), metrics, el("div", { class: "legend", text: "The tick marks 3 standard deviations, the point where a metric counts as unusual." })),
+    el("div", { class: "explain" }, el("h3", { text: "Explanation" }), explainBody));
+}
+
+function render() {
+  // Skip redraws when nothing changed, so background refreshes don't steal focus.
+  const sig = JSON.stringify([state.incidents, state.health, state.selected, state.banner, state.busy]);
+  if (sig === lastSig) return;
+  lastSig = sig;
+  document.querySelectorAll(".sim .btn, #detail .btn").forEach((b) => (b.disabled = state.busy));
+  renderTiles();
+  renderBanner();
+  if (state.baseline) { renderList(); renderDetail(); }
+  document.querySelectorAll(".sim .btn, #detail .btn").forEach((b) => (b.disabled = state.busy));
+}
+
+document.querySelectorAll(".sim .btn").forEach((b) => b.addEventListener("click", () => simulate(b.dataset.kind)));
+load();
+setInterval(load, POLL_MS);
+</script>
+</body>
+</html>
