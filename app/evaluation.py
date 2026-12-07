@@ -15,6 +15,9 @@ Terms used in the report:
 - false alarm rate: of the normal samples, how many were flagged by mistake.
 - caught: how many whole incidents had at least one sample flagged.
 - delay: samples between an incident starting and its first flag.
+- alert: what a person would be told about. Without merging every flag is an
+  alert. With merging, consecutive flags become one incident (app/incidents.py).
+- false alert: an alert that does not overlap any real problem.
 """
 from __future__ import annotations
 
@@ -26,6 +29,7 @@ import numpy as np
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from .detector import AnomalyDetector, WindowedDetector
+from .incidents import MERGE_GAP, group_flags
 from .simulator import generate_normal, make_anomaly
 
 # (kind, length in samples). The first three are loud and short. The rest are
@@ -41,6 +45,8 @@ PLAN = [
     ("slow_burn", 20),
 ]
 METRICS = ["latency_ms", "error_rate", "cpu_percent", "requests_per_sec"]
+# Gaps tried when merging flags, to show how the choice of MERGE_GAP matters.
+GAP_SWEEP = [0, 1, 3, 5, 10]
 
 
 def _apply(samples: list[dict], kind: str, start: int, length: int, rng) -> None:
@@ -94,6 +100,9 @@ def evaluate(seeds=range(5), window: int = 10) -> dict:
     aps = {name: [] for name in detectors}
     caught = {name: defaultdict(list) for name in detectors}  # kind -> [bool]
     delays = {name: defaultdict(list) for name in detectors}  # kind -> [samples]
+    gaps = sorted(set(GAP_SWEEP) | {MERGE_GAP})
+    # gap -> [alerts, false alerts]; gap None means no merging, one alert per flag.
+    alerts = {name: {g: [0, 0] for g in [None, *gaps]} for name in detectors}
 
     for seed in seeds:
         samples, labels, episodes = build_series(seed=seed)
@@ -115,13 +124,22 @@ def evaluate(seeds=range(5), window: int = 10) -> dict:
             agg[name]["normal_calm"] += int((~y & ~e).sum())
             aucs[name].append(roc_auc_score(y, scores[mask]))
             aps[name].append(average_precision_score(y, scores[mask]))
+            alerts[name][None][0] += int(f.sum())
+            alerts[name][None][1] += int((f & ~y).sum())
+            for g in gaps:
+                for first, last in group_flags(f, g):
+                    alerts[name][g][0] += 1
+                    alerts[name][g][1] += int(not y[first: last + 1].any())
             for kind, start, length in episodes:
                 hit = np.flatnonzero(flags[start: start + length])
                 caught[name][kind].append(bool(len(hit)))
                 if len(hit):
                     delays[name][kind].append(int(hit[0]))
 
-    return {"agg": agg, "auc": aucs, "ap": aps, "caught": caught, "delays": delays, "seeds": len(list(seeds))}
+    return {
+        "agg": agg, "auc": aucs, "ap": aps, "caught": caught, "delays": delays,
+        "alerts": alerts, "seeds": len(list(seeds)),
+    }
 
 
 def _ratio(a: float, b: float) -> float:
@@ -158,6 +176,21 @@ def report(res: dict) -> str:
             row.append(f"{median(d):.0f}" if d else "n/a")
         out.append("| " + " | ".join(row) + " |")
     out.append("\nDelay is the median number of samples between an incident starting and its first flag.")
+
+    total_incidents = sum(len(res["caught"][names[0]][kind]) for kind, _ in PLAN)
+    out.append(f"\nAlerts (what a person would be told about; {total_incidents} real incidents in total)\n")
+    out.append(f"| Detector | Alerts, one per flag | False alerts, one per flag | Alerts, merged (gap {MERGE_GAP}) | False alerts, merged (gap {MERGE_GAP}) |")
+    out.append("|---|---|---|---|---|")
+    for n in names:
+        raw, merged = res["alerts"][n][None], res["alerts"][n][MERGE_GAP]
+        out.append(f"| {n} | {raw[0]} | {raw[1]} | {merged[0]} | {merged[1]} |")
+    out.append(f"\nMerged: flags for the same service with at most {MERGE_GAP} calm samples between them form one incident.")
+    gaps = [g for g in res["alerts"][names[0]] if g is not None]
+    out.append("\nFalse alerts for different merge gaps\n")
+    out.append("| Detector | " + " | ".join(f"gap {g}" for g in gaps) + " |")
+    out.append("|---|" + "---|" * len(gaps))
+    for n in names:
+        out.append(f"| {n} | " + " | ".join(str(res["alerts"][n][g][1]) for g in gaps) + " |")
     return "\n".join(out)
 
 

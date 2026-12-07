@@ -6,10 +6,15 @@ os.environ["SENTINEL_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app  # noqa: E402
+from app.main import app, tracker  # noqa: E402
 from app.simulator import generate_normal  # noqa: E402
 
 client = TestClient(app)
+
+
+def setup_function():
+    # Each test starts with no open incidents, so earlier tests' flags are not merged in.
+    tracker.reset()
 
 
 def test_health():
@@ -27,16 +32,19 @@ def test_normal_metric_is_not_flagged():
 
 def test_anomaly_creates_incident():
     for kind in ["latency_spike", "error_burst", "cpu_saturation"]:
+        tracker.reset()  # a fresh incident for each kind
         r = client.post(f"/simulate?kind={kind}")
         assert r.status_code == 200
         body = r.json()
         assert body["anomaly"] is True, kind
         assert body["incident_id"] is not None
+        assert body["merged"] is False
 
     incidents = client.get("/incidents").json()
     assert len(incidents) >= 3
     one = client.get(f"/incidents/{incidents[0]['id']}")
     assert one.status_code == 200
+    assert one.json()["flag_count"] == 1
 
 
 def test_unknown_kind_and_missing_incident():

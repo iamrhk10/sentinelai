@@ -3,6 +3,7 @@ import pytest
 
 from app.detector import AnomalyDetector, WindowedDetector, window_features
 from app.evaluation import PLAN, build_series, evaluate, report
+from app.incidents import MERGE_GAP
 from app.simulator import FEATURES, generate_normal
 
 
@@ -71,5 +72,17 @@ def test_evaluate_returns_sane_numbers_and_a_report():
         assert a["tp"] + a["fn"] > 0
         assert 0 <= a["fp"] / a["normal"] <= 1
         assert all(0.5 <= x <= 1 for x in res["auc"][name])
+    for name, by_gap in res["alerts"].items():
+        raw_alerts, raw_false = by_gap[None]
+        merged_alerts, merged_false = by_gap[MERGE_GAP]
+        # Merging can only combine alerts, never add them.
+        assert merged_alerts <= raw_alerts and merged_false <= raw_false
+        assert raw_alerts == _flag_count(res, name)
     text = report(res)
     assert "Precision" in text and "slow_burn" in text
+    assert "False alerts" in text
+
+
+def _flag_count(res, name):
+    a = res["agg"][name]
+    return int(a["tp"] + a["fp"])
