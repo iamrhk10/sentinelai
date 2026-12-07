@@ -155,9 +155,24 @@ const POLL_MS = 15000;
 const state = { incidents: [], baseline: null, health: null, selected: null, busy: false, banner: null };
 let lastSig = "";
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  if (!r.ok) throw new Error(r.status + " " + r.statusText);
+// When the server sets SENTINEL_API_KEY, every API call needs an X-API-Key
+// header. The dashboard asks for the key once and keeps it in this browser.
+const KEY_STORAGE = "sentinelai.apiKey";
+let keyPromptDeclined = false;
+
+async function api(path, opts, retried) {
+  const key = localStorage.getItem(KEY_STORAGE);
+  const headers = Object.assign({}, (opts && opts.headers) || {}, key ? { "X-API-Key": key } : {});
+  const r = await fetch(path, Object.assign({}, opts, { headers }));
+  if (r.status === 401 && !retried && !keyPromptDeclined) {
+    const entered = window.prompt(key ? "That API key was rejected. Enter the SentinelAI API key:" : "Enter the SentinelAI API key:");
+    if (entered) {
+      localStorage.setItem(KEY_STORAGE, entered.trim());
+      return api(path, opts, true);
+    }
+    keyPromptDeclined = true;
+  }
+  if (!r.ok) throw new Error(r.status === 401 ? "API key required" : r.status + " " + r.statusText);
   return r.json();
 }
 
