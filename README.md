@@ -17,7 +17,7 @@ without any real system behind it.
 ```mermaid
 flowchart LR
     SRC["Metric source<br/>(simulator or your service)"] -->|"POST /ingest"| API["FastAPI app"]
-    API --> DET["IsolationForest<br/>detector"]
+    API --> DET["IsolationForest detector<br/>(single or windowed)"]
     DET -->|"anomaly found"| DB[("SQLite<br/>incidents")]
     DB --> API
     API -->|"POST /incidents/{id}/explain"| EXP["Explainer<br/>(rule-based)"]
@@ -27,7 +27,9 @@ flowchart LR
 
 1. A metric sample arrives: latency, error rate, CPU and requests per second.
 2. An IsolationForest, trained only on normal traffic, scores it. Samples that
-   are easy to separate from the normal cloud of points are flagged.
+   are easy to separate from the normal cloud of points are flagged. By default
+   each sample is judged on its own; the windowed detector also looks at the
+   last few samples from the same service (see [Choosing a detector](#choosing-a-detector)).
 3. Flagged samples are saved as incidents in SQLite.
 4. Asking for an explanation measures how far each metric is from normal (in
    standard deviations), matches the pattern against a set of rules, and saves
@@ -55,6 +57,35 @@ Then open http://127.0.0.1:8000 for the dashboard, or
 http://127.0.0.1:8000/docs for the interactive API page. Click one of the
 Simulate buttons to create an incident, select it, and choose Explain incident.
 
+### Choosing a detector
+
+Two settings, read once at startup:
+
+| Variable | Values | Default |
+|---|---|---|
+| `SENTINEL_DETECTOR` | `single` judges each sample alone. `windowed` judges it together with the service's recent samples. | `single` |
+| `SENTINEL_WINDOW` | How many recent samples the windowed detector looks at (2 or more). | `10` |
+
+```bash
+SENTINEL_DETECTOR=windowed uvicorn app.main:app --reload
+# or
+docker run -d -p 8000:8000 -e SENTINEL_DETECTOR=windowed sentinelai
+```
+
+In windowed mode the app keeps the last `SENTINEL_WINDOW` samples of each
+service in memory, keyed by the `service` field. Until a service has sent that
+many, its samples are judged by the single-sample detector, because a window
+of one or two readings has almost no spread and the windowed model flags it
+almost every time. Every `/ingest` and `/simulate` answer says which detector
+decided (`detector`) and how much history it used (`history`), and `/health`
+reports the configured mode. The history starts empty after a restart, and at
+most 1,000 services are remembered at once (the one heard from least recently
+is dropped first).
+
+Before switching to windowed mode, read the [Evaluation](#evaluation): it
+catches slow problems sooner but raises more false alarms, including an echo
+of repeat incidents for several samples after a problem ends.
+
 Incidents are kept in a SQLite file. With Docker it lives in the
 `sentinelai-data` volume, so it survives restarts and rebuilds.
 
@@ -62,13 +93,13 @@ Incidents are kept in a SQLite file. With Docker it lives in the
 
 | Method and path | What it does |
 |---|---|
-| `POST /ingest` | Send one metric sample. Returns whether it was an anomaly and creates an incident if so. |
+| `POST /ingest` | Send one metric sample. Returns whether it was an anomaly, which detector decided, and creates an incident if so. |
 | `POST /simulate?kind=...` | Inject a fake anomaly: `latency_spike`, `error_burst` or `cpu_saturation`. |
 | `GET /incidents` | List stored incidents, newest first. |
 | `GET /incidents/{id}` | One incident, including its explanation if there is one. |
 | `POST /incidents/{id}/explain` | Generate and save a plain-English explanation. |
 | `GET /baseline` | The "normal" values the explainer and dashboard compare against. |
-| `GET /health` | Liveness check, used by the Docker healthcheck. |
+| `GET /health` | Liveness check, used by the Docker healthcheck. Also reports the detector mode. |
 
 ## Tests
 
@@ -76,8 +107,8 @@ Incidents are kept in a SQLite file. With Docker it lives in the
 pytest -q
 ```
 
-The suite covers the API, the explainer rules, input validation, and the
-dashboard route. GitHub Actions runs it on every push, then builds the Docker
+The suite covers the API in both detector modes, the per-service history,
+the explainer rules, input validation, and the dashboard route. GitHub Actions runs it on every push, then builds the Docker
 image and checks that the running container answers.
 
 ## Project layout
@@ -85,6 +116,7 @@ image and checks that the running container answers.
 ```
 app/
   main.py          API endpoints
+  live.py          picks the live detector and keeps per-service history
   detector.py      IsolationForest wrappers: single-sample and windowed
   evaluation.py    labelled test series and a precision/recall report
   simulator.py     fake metrics, normal and anomalous
@@ -92,7 +124,7 @@ app/
   explainer.py     rule-based explanations behind a swappable interface
   static/
     dashboard.html single-file dashboard, plain HTML and JavaScript
-tests/             API, explainer and dashboard tests
+tests/             API, live scoring, detector, explainer and dashboard tests
 Dockerfile         non-root image with a healthcheck
 .github/workflows/ CI: tests, then Docker build and smoke test
 ```
@@ -107,10 +139,9 @@ the known truth:
 python -m app.evaluation
 ```
 
-- **single sample**: what the live API uses today. Each reading is judged alone.
+- **single sample**: the live API's default. Each reading is judged alone.
 - **windowed (10)**: each reading is judged together with the average and spread
-  of the last 10. It needs a time-ordered series, so it is not wired into the
-  live API yet.
+  of the last 10. The live API uses it with `SENTINEL_DETECTOR=windowed`.
 
 Results over 5 random series of 2,400 samples (15 incidents of each type):
 
@@ -148,8 +179,8 @@ What this says, and what it does not:
   traffic.
 
 The natural fix for the echo is to merge consecutive flags into one incident
-before alerting, which is the next thing to build before putting the windowed
-detector in the live path.
+before alerting. That is not built yet, which is why the live API still
+defaults to the single-sample detector.
 
 ## Design decisions
 
@@ -183,9 +214,11 @@ detector in the live path.
 
 ## Limits
 
-- The live API trains once at startup on simulated data and judges one sample
-  at a time, so it cannot see trends. The windowed detector can, but it is
-  only used in the evaluation for now.
+- The live API trains once at startup on simulated data. By default it judges
+  one sample at a time, so it cannot see trends; the windowed mode can, but
+  its history is in memory only and resets on restart.
+- In windowed mode one problem can create several incidents in a row, because
+  consecutive flags are not merged yet.
 - It flags roughly 1% of normal samples by design (the `contamination`
   setting), which would mean noisy alerts on real traffic.
 - The explanation rules were written to fit the three simulated scenarios.
@@ -195,6 +228,6 @@ detector in the live path.
 
 ## Next
 
-- Merge consecutive flags into one incident, then use the windowed detector in
-  the live API with a per-service history buffer.
+- Merge consecutive flags into one incident, then consider making the windowed
+  detector the default.
 - A language-model explainer, with the rule-based one as a fallback.
