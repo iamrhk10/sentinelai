@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from .detector import AnomalyDetector
 from .explainer import get_explainer
+from .incidents import MERGE_GAP, MERGE_IDLE_SECONDS, IncidentTracker
 from .simulator import BASELINE, generate_normal, make_anomaly
 from .storage import IncidentStore
 
@@ -21,6 +22,11 @@ store = IncidentStore(os.getenv("SENTINEL_DB", "sentinelai.db"))
 detector = AnomalyDetector()
 detector.fit(generate_normal(1000, seed=1))  # train a baseline on startup
 explainer = get_explainer()  # rule-based by default; see SENTINEL_EXPLAINER
+# Merges consecutive flags for a service into one incident (see app/incidents.py).
+tracker = IncidentTracker(
+    max_gap=int(os.getenv("SENTINEL_MERGE_GAP", MERGE_GAP)),
+    max_idle_seconds=float(os.getenv("SENTINEL_MERGE_IDLE_SECONDS", MERGE_IDLE_SECONDS)),
+)
 
 
 class Metric(BaseModel):
@@ -58,12 +64,26 @@ def baseline():
     return {f: {"mean": mean, "std": std} for f, (mean, std) in BASELINE.items()}
 
 
+def _record(sample: dict) -> dict:
+    """Score a sample and, if flagged, open an incident or add to the open one."""
+    is_anomaly, score = detector.score(sample)
+    service = sample.get("service", "unknown")
+    incident_id, merged = None, False
+    with tracker.lock:
+        open_id = tracker.observe(service, is_anomaly)
+        if is_anomaly:
+            if open_id is not None and store.get(open_id) is not None:
+                store.add_flag(open_id, sample, score)
+                incident_id, merged = open_id, True
+            else:
+                incident_id = store.add(sample, score)
+                tracker.opened(service, incident_id)
+    return {"anomaly": is_anomaly, "score": round(score, 4), "incident_id": incident_id, "merged": merged}
+
+
 @app.post("/ingest")
 def ingest(metric: Metric):
-    sample = metric.model_dump()
-    is_anomaly, score = detector.score(sample)
-    incident_id = store.add(sample, score) if is_anomaly else None
-    return {"anomaly": is_anomaly, "score": round(score, 4), "incident_id": incident_id}
+    return _record(metric.model_dump())
 
 
 @app.post("/simulate")
@@ -73,9 +93,7 @@ def simulate(kind: str = "latency_spike"):
         sample = make_anomaly(kind)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    is_anomaly, score = detector.score(sample)
-    incident_id = store.add(sample, score) if is_anomaly else None
-    return {"kind": kind, "anomaly": is_anomaly, "score": round(score, 4), "incident_id": incident_id}
+    return {"kind": kind, **_record(sample)}
 
 
 @app.get("/incidents")

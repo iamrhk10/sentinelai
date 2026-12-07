@@ -188,6 +188,13 @@ function zscore(key, v) {
   return (v - b.mean) / b.std;
 }
 
+// Consecutive flags for a service are merged into one incident, so say how
+// many readings it covers and when the latest one arrived.
+function flagsText(inc) {
+  const n = inc.flag_count || 1;
+  return n > 1 ? " · " + n + " flagged readings, last " + when(inc.last_seen_at) : "";
+}
+
 // A short title for an incident: the metric that is furthest from normal.
 function headline(incident) {
   let best = null;
@@ -244,6 +251,7 @@ async function simulate(kind) {
     if (res.incident_id) state.selected = res.incident_id;
     await load();
     if (!res.incident_id) showBanner("That sample was not flagged as an anomaly, so no incident was created.", "info");
+    else if (res.merged) showBanner("Added to open incident #" + res.incident_id + " instead of opening a new one, because it is still ongoing for this service.", "info");
   } catch (e) {
     showBanner("Simulation failed: " + e.message, "error");
   }
@@ -304,7 +312,7 @@ function renderList() {
     return el("button", { class: "row", type: "button", "data-id": String(i.id), "aria-pressed": String(i.id === state.selected), onClick: () => select(i.id) },
       el("span", { class: "top" },
         el("span", { class: "title" }, el("span", { class: "id mono", text: "#" + i.id }), headline(i)),
-        el("span", { class: "time", text: when(i.created_at) })),
+        el("span", { class: "time", text: when(i.created_at) + ((i.flag_count || 1) > 1 ? " · " + i.flag_count + " flags" : "") })),
       el("span", { class: "bottom" },
         el("span", { class: "score mono", text: i.score.toFixed(3) }),
         el("span", { class: "bar" }, el("i", { style: "width:" + Math.round(frac * 100) + "%" })),
@@ -352,9 +360,9 @@ function renderDetail() {
     el("div", { class: "head" },
       el("div", {},
         el("h2", { text: "Incident #" + inc.id + ": " + headline(inc) }),
-        el("div", { class: "meta" }, inc.service + " · detected " + when(inc.created_at) + " · anomaly score ", el("span", { class: "mono", text: inc.score.toFixed(3) }))),
+        el("div", { class: "meta" }, inc.service + " · detected " + when(inc.created_at) + flagsText(inc) + " · anomaly score ", el("span", { class: "mono", text: inc.score.toFixed(3) }))),
       el("button", { class: "btn primary", type: "button", onClick: () => explain(inc.id) }, inc.explanation ? "Regenerate explanation" : "Explain incident")),
-    el("div", {}, el("h3", { text: "Metrics at detection" }), metrics, el("div", { class: "legend", text: "The tick marks 3 standard deviations, the point where a metric counts as unusual." })),
+    el("div", {}, el("h3", { text: (inc.flag_count || 1) > 1 ? "Metrics at the worst reading" : "Metrics at detection" }), metrics, el("div", { class: "legend", text: "The tick marks 3 standard deviations, the point where a metric counts as unusual." })),
     el("div", { class: "explain" }, el("h3", { text: "Explanation" }), explainBody));
 }
 
