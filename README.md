@@ -77,8 +77,9 @@ and the dashboard page stay open; the dashboard asks for the key once and
 keeps it in the browser.
 
 ```bash
+export SENTINEL_API_KEY="$(openssl rand -hex 32)"
 docker run -d --name sentinelai -p 8000:8000 -v sentinelai-data:/data \
-  -e SENTINEL_API_KEY="$(openssl rand -hex 32)" sentinelai
+  -e SENTINEL_API_KEY sentinelai
 curl -H "X-API-Key: $SENTINEL_API_KEY" http://127.0.0.1:8000/incidents
 ```
 
