@@ -23,6 +23,7 @@ def test_normal_metric_is_not_flagged():
     r = client.post("/ingest", json=sample)
     assert r.status_code == 200
     assert r.json()["anomaly"] is False
+    assert r.json()["detector"] == "single"  # the default setting
 
 
 def test_anomaly_creates_incident():

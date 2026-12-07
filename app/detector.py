@@ -69,8 +69,9 @@ class AnomalyDetector:
 
 class WindowedDetector:
     """Same IsolationForest idea, but each sample is judged together with the
-    recent past (see window_features). It needs a time-ordered series, so it
-    works on batches today and is not wired into the live API yet."""
+    recent past (see window_features). It needs a time-ordered series: either a
+    whole batch (score_batch) or, in the live API, the last few samples of one
+    service (score_latest, fed by app/live.py)."""
 
     def __init__(self, window: int = 10, contamination: float = 0.01, random_state: int = 42):
         self.window = window
@@ -92,3 +93,16 @@ class WindowedDetector:
             raise RuntimeError("Detector is not trained yet")
         x = window_features(samples, self.window)
         return self.model.predict(x) == -1, -self.model.score_samples(x)
+
+    def score_latest(self, recent: list[dict]) -> tuple[bool, float]:
+        """Score the newest sample of a time-ordered list, judged together with
+        the samples before it. Only the last `window` samples are used.
+
+        The model was trained on full windows only, so a list shorter than
+        `window` gives unreliable results (a lone sample has zero spread, which
+        never happened in training). Callers should wait for a full window.
+        """
+        if not self.is_fitted:
+            raise RuntimeError("Detector is not trained yet")
+        x = window_features(recent[-self.window:], self.window)[-1:]
+        return bool(self.model.predict(x)[0] == -1), float(-self.model.score_samples(x)[0])
