@@ -41,3 +41,8 @@ def test_page_calls_the_real_endpoints():
     html = (STATIC_DIR / "dashboard.html").read_text(encoding="utf-8")
     for path in ["/baseline", "/health", "/incidents?limit=50", "/simulate?kind=", "/explain"]:
         assert path in html
+
+
+def test_page_sends_the_api_key_header():
+    html = (STATIC_DIR / "dashboard.html").read_text(encoding="utf-8")
+    assert '"X-API-Key"' in html

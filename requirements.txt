@@ -1,4 +1,6 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-scikit-learn>=1.4
-numpy>=1.26
+# Exact versions, so every install (CI, Docker, a laptop) gets the same code.
+# To upgrade: bump a version here, run the tests, commit.
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+scikit-learn==1.9.1
+numpy==2.5.5

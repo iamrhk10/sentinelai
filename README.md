@@ -64,10 +64,27 @@ Incidents are kept in a SQLite file. With Docker it lives in the
 |---|---|
 | `POST /ingest` | Send one metric sample. Returns whether it was an anomaly and creates an incident if so. |
 | `POST /simulate?kind=...` | Inject a fake anomaly: `latency_spike`, `error_burst` or `cpu_saturation`. |
-| `GET /incidents` | List stored incidents, newest first. |
+| `GET /incidents?limit=50` | List stored incidents, newest first. `limit` is 1 to 200 (default 50). |
 | `GET /incidents/{id}` | One incident, including its explanation if there is one. |
 | `POST /incidents/{id}/explain` | Generate and save a plain-English explanation. |
 | `GET /baseline` | The "normal" values the explainer and dashboard compare against. |
+
+### API key
+
+Set `SENTINEL_API_KEY` to require a key. Every route above then needs an
+`X-API-Key` header with that value, and answers `401` without it. `/health`
+and the dashboard page stay open; the dashboard asks for the key once and
+keeps it in the browser.
+
+```bash
+export SENTINEL_API_KEY="$(openssl rand -hex 32)"
+docker run -d --name sentinelai -p 8000:8000 -v sentinelai-data:/data \
+  -e SENTINEL_API_KEY sentinelai
+curl -H "X-API-Key: $SENTINEL_API_KEY" http://127.0.0.1:8000/incidents
+```
+
+With no key set the API is open, which is handy locally, and the server logs a
+warning at startup.
 | `GET /health` | Liveness check, used by the Docker healthcheck. |
 
 ## Tests
@@ -191,7 +208,8 @@ detector in the live path.
 - The explanation rules were written to fit the three simulated scenarios.
   They are a heuristic, not a diagnosis, and real systems would need rules
   based on real incidents.
-- There is no authentication, and the metrics source is simulated.
+- Authentication is a single shared API key (no users, roles or rotation),
+  and the metrics source is simulated.
 
 ## Next
 
